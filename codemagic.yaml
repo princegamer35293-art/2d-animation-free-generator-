@@ -6,10 +6,21 @@ workflows:
     environment:
       java: 21
     scripts:
-      - name: Prepare SDK and keystore
+      - name: Unpack ZIP and build APK
         script: |
+          set -e
+          if [ ! -f "$CM_BUILD_DIR/settings.gradle.kts" ]; then
+            for z in "$CM_BUILD_DIR"/*.zip; do
+              if [ -f "$z" ]; then
+                unzip -qo "$z" -d "$CM_BUILD_DIR/extracted"
+              fi
+            done
+          fi
+          SETTINGS_FILE=$(find "$CM_BUILD_DIR" -maxdepth 4 -name "settings.gradle.kts" | head -n 1)
+          PROJ_DIR=$(dirname "$SETTINGS_FILE")
+          cd "$PROJ_DIR"
           SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          echo "sdk.dir=$SDK_DIR" > "$CM_BUILD_DIR/local.properties"
+          echo "sdk.dir=$SDK_DIR" > "$PROJ_DIR/local.properties"
           [ -f .env.example ] || touch .env.example
           if [ -f debug.keystore.base64 ]; then
             python3 -c "import base64; open('debug.keystore','wb').write(base64.b64decode(open('debug.keystore.base64').read()))"
@@ -17,8 +28,6 @@ workflows:
             keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
           yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-      - name: Build Debug APK
-        script: |
           if [ -f ./gradlew ]; then
             chmod +x ./gradlew
             ./gradlew :app:assembleDebug --no-daemon
@@ -27,5 +36,6 @@ workflows:
             unzip -q /tmp/gradle.zip -d /tmp
             /tmp/gradle-9.3.1/bin/gradle :app:assembleDebug --no-daemon
           fi
+          cp "$PROJ_DIR"/app/build/outputs/apk/debug/*.apk "$CM_BUILD_DIR/CineScriptAI.apk"
     artifacts:
-      - app/build/outputs/apk/debug/*.apk
+      - CineScriptAI.apk
