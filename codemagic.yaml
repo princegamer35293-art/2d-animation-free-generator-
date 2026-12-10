@@ -1,0 +1,31 @@
+workflows:
+  cinescript-apk:
+    name: Build CineScript AI APK
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      java: 21
+    scripts:
+      - name: Prepare SDK and keystore
+        script: |
+          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "sdk.dir=$SDK_DIR" > "$CM_BUILD_DIR/local.properties"
+          [ -f .env.example ] || touch .env.example
+          if [ -f debug.keystore.base64 ]; then
+            python3 -c "import base64; open('debug.keystore','wb').write(base64.b64decode(open('debug.keystore.base64').read()))"
+          else
+            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+      - name: Build Debug APK
+        script: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:assembleDebug --no-daemon
+          else
+            curl -sL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o /tmp/gradle.zip
+            unzip -q /tmp/gradle.zip -d /tmp
+            /tmp/gradle-9.3.1/bin/gradle :app:assembleDebug --no-daemon
+          fi
+    artifacts:
+      - app/build/outputs/apk/debug/*.apk
